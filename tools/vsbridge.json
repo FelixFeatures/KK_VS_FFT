@@ -1,0 +1,19 @@
+{
+  "user": "fwieder",
+  "remote_dir": "mydata/beamtime11022169/shared/Felix/KK_investigation",
+  "remote_abs": "/asap3/flash/gpfs/fl26/2026/data/11022169/shared/Felix/KK_investigation",
+  "kernel": "flash",
+  "local_dir": "..",
+  "watch": [
+    "common/*.py",
+    "*.ipynb",
+    "*/packages/*.py",
+    "*/tests/*.py",
+    "*/*.ipynb",
+    "db/run_table.xlsx",
+    "db/run_table.csv"
+  ],
+  "pull": [
+    "db/plots"
+  ]
+}

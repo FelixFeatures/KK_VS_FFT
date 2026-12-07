@@ -1,0 +1,12 @@
+# jhub token + vsbridge state: never commit
+tools/.jhub/
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+# Office lock files
+~$*
+# temporary files of atomic writes
+*.tmp*
+# Claude Code local settings
+.claude/settings.local.json

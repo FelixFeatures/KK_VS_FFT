@@ -1,0 +1,57 @@
+# fab_config.yaml — instrument definitions for the fl26tas TAS spectrometer
+# on FLASH FL26.
+#
+# Each entry under fl26tas.<name> becomes one variable in the xarray.Dataset
+# returned by:
+#
+#     from fab.magic import config, beamtime, fl26tas
+#     ds = fl26tas.load(daq_run=58178)
+#
+# The variable name is the YAML key (ds.marana, ds.gmd_hall, ...); the
+# contents are determined by the data-source class given in __type__ and the
+# HDF5 path in hdf_key.
+#
+# Indentation matters! Every datasource MUST be indented under fl26tas.
+#
+
+instruments:
+  fl26tas:
+
+    marana:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /uncategorised/FLASH.FEL/HASKMUSIXDOOCS.CAM/MARANAX
+
+    gmd_hall_slow:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /zraw/FLASH.FEL/XGM.PHOTONFLUX/FL2.HALL/PHOTONFLUX.UJ/dGroup
+      
+    gmd_hall_fast:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /FL2/Photon Diagnostic/GMD/Pulse resolved energy/energy hall
+
+    mbar_target:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /uncategorised/FLASH.FEL/FL26.VACUUM/REMI.BEAMLINE/OPCUA.fbPGas1_BL_8_3.fPressureMBar
+
+    ocean_optics:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /zraw/FLASH.EXP/SPECTROMETER.OCEAN/FL26/dGroup
+
+    focus_motor:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /zraw/FLASH.FEL/FL26.MOTOR/MOTOR7/FPOS/dGroup
+
+    delay_motor:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /zraw/FLASH.UTIL/FL2.USR.STORE/FL26.REMI/DELAY.FS.READ/dGroup
+
+    opis_photon_energy:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /zraw/FLASH.UTIL/STORE/FL2.TUNNEL.OPIS/VAL042/dGroup
+      
+
+    # undulator SET wavelength (nm), changes during photon-energy scans; photon energy = 1239.842 / wavelength.
+    # (opis_photon_energy is frozen in some runs, e.g. 21.404 eV for all of scan 58298)
+    undulator_wavelength:
+      __type__: fab.datasources.HDFSource
+      hdf_key: /Electron Diagnostic/Undulator setting/set wavelength 1
