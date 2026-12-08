@@ -10,3 +10,7 @@ __pycache__/
 *.tmp*
 # Claude Code local settings
 .claude/settings.local.json
+# local Python env (Mac: python-pptx for tools/deck.py)
+.venv/
+# deck.py backups
+Results/.deck_backup/

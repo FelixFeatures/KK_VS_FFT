@@ -1,6 +1,7 @@
 """sim_an.py -- stand-in for analysis in 03_simulation.ipynb: everything of analysis, but without caches on disk
-and without the background worker (shot_image, hann_fft2, sideband, phase_sums compute directly; publish, worker,
-status, pool are no-ops), so simulated runs never touch the caches of real runs.
+and without the full-data SLURM job (shot_image, hann_fft2, sideband, phase_sums, intensity_sums compute directly,
+always all simulated shots; publish, schedule, chunks, status, pool are no-ops), so simulated runs never touch the
+caches or the job state of real runs.
 
     import sim_an as an          # in 03 instead of `import analysis as an`; the cells of 02 run unchanged
 """
@@ -15,8 +16,23 @@ globals().update({k: v for k, v in vars(_an).items() if not k.startswith('__')})
 import simulation as sim                                               # noqa: E402
 
 
+CHUNK = None                                    # the simulation always uses all its (few) shots
+
+
+def set_chunk(n):
+    """No chunk mode in the simulation: all simulated shots."""
+
+
 def publish(section, **settings):
-    """No background worker in the simulation."""
+    """No full-data job in the simulation (nothing written to db/analysis/state.json)."""
+
+
+def schedule(delay=None):
+    return None
+
+
+def cancel():
+    pass
 
 
 def ensure_worker(script=None):
@@ -29,6 +45,7 @@ def stop_worker():
 
 def status(pairs=None, pool=None):
     P = sim.params()
+    print(f'simulation: all {P["N_SHOTS"]} shots per run, computed in the notebook (no chunks, no full-data job)')
     for g, v in (pairs or []):
         print(f'simulated pair {g} ({P["RUNS"][g]:g} mbar) / {v} ({P["RUNS"][v]:g} mbar): {P["N_SHOTS"]} shots each')
 
@@ -37,8 +54,18 @@ def pool_pairs(pairs, rt=None):
     return []
 
 
+def pool_ready(pool):
+    return []
+
+
 def ready_runs(state=None):
     return set()
+
+
+def intensity_sums(run, setup, n_blocks=4, recompute=False):
+    """analysis.intensity_sums for a simulated run: sim_ec.intensity_sums (in memory, all shots)."""
+    import sim_ec
+    return sim_ec.intensity_sums(run, setup, n_blocks, recompute=recompute)
 
 
 def shot_image(run, da, f, setup, uniform_e=False, recompute=False, who='notebook'):

@@ -81,9 +81,9 @@ def load_run(run, setup, cal=None, regions=None, roi=None, dark=None, plot=False
     return ds
 
 
-def plot_run(run, setup, cal, names=None, vmin=None, vmax=None, recompute=False):
+def plot_run(run, setup, cal, names=None, vmin=None, vmax=None, recompute=False, n_trains=None):
     """Like energy_cal.plot_run (mean frame, ROI, regions, row profile, region spectra), for simulated runs; only
-    the ROI is simulated, so the view is the ROI."""
+    the ROI is simulated, so the view is the ROI. n_trains is ignored (all simulated shots)."""
     import matplotlib.pyplot as plt
     setup, cal = _sim_setup(setup, cal)
     names = list(setup['regions']) if names is None else names
@@ -154,7 +154,7 @@ def intensity_sums(run, setup, n_blocks=4, skip=SKIP, edges=None, recompute=Fals
             for i, f in enumerate(F):
                 j = s + i
                 sat[j] = f.max() >= P['SAT']
-                if blk[j] < 0 or sat[j]:
+                if blk[j] < 0:                          # saturated shots are kept (as energy_cal)
                     continue
                 I[j] = float(np.nan_to_num(f[ref]).sum())
                 k = (int(blk[j]), int(np.searchsorted(edges, I[j])))

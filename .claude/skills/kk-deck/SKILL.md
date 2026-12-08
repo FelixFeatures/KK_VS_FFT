@@ -8,6 +8,11 @@ description: Keep the KK overview PowerPoint (Results/KKR_V0.pptx) in step with 
 The deck (V0 since 07.12.; older: KKR_overview_v2.pptx) is the plan + progress + thoughts logbook. Slides: Title, **Analysis setup** overview (plot cards 1-3, pressure note, run table), later **Plan** (numbered steps + run
 table), **Notes** (dated log, priorities bold), sections with plot slides, **Backup** at the end.
 
+## Which machine?
+- **Windows (licensed PowerPoint):** `tools/deck.ps1` (COM, edits the OPEN window live, user saves) - sections below.
+- **Mac (PowerPoint unlicensed = view-only):** `tools/deck.py` (python-pptx, writes the file ON DISK) - see "Mac" at the end.
+  Same commands, same layout rules, same style. Check with `uname` / whether `powershell` exists.
+
 ## Rules
 - Act only when the user asks. Minimal text: titles + short keywords, no prose, unless the user asks for more.
 - Work on the OPEN PowerPoint via `tools/deck.ps1` (COM): changes appear live, the user saves. Never write the .pptx
@@ -31,3 +36,24 @@ table), **Notes** (dated log, priorities bold), sections with plot slides, **Bac
 - Style (V0): Calibri; navy 1E2761 (titles, badges), orange E07B24 (signal / priority), cyan 17A2B8 (reference),
   cards F3F5FA rounded, numbered navy badge + bold 12 pt caption per plot; title slide navy with a data image on the right.
   Plot crops from notebook outputs go to `Plots/v0_*.png`. Build script pattern: scratchpad build_v0.ps1 (COM).
+
+## Mac: tools/deck.py (no licensed PowerPoint)
+```
+.venv/bin/python tools/deck.py list
+.venv/bin/python tools/deck.py plot --title "Fringes: 0 mbar (58405) and 2 mbar (58404)" --images Plots/a.png Plots/b.png [--at N]
+.venv/bin/python tools/deck.py note --text "Priority: ..." --level 1 --priority
+.venv/bin/python tools/deck.py export --at N --out <scratchpad>/slideN.png
+.venv/bin/python tools/deck.py delete --at N          # only when asked
+```
+- Setup once: `python3 -m venv .venv && .venv/bin/pip install python-pptx` (`.venv/` is gitignored).
+- Writes the .pptx directly, so the deck must be CLOSED everywhere (PowerPoint viewer, Keynote): the script refuses
+  while `Results/~$KKR_V0.pptx` exists. Tell the user to close it, never delete the lock file yourself.
+- Every write first copies the deck to `Results/.deck_backup/<name>_<timestamp>.pptx` (gitignored) and saves
+  atomically; to undo, copy a backup back (only when the user asks).
+- `export` converts a temp copy through Keynote (AppleScript, closed without saving): close to PowerPoint, not identical
+  (fonts/wrapping can differ slightly). The first run asks for Automation permission for the terminal -> Keynote.
+- Never "save as .pptx" from Keynote on the real deck (it changes the formatting); the user views in PowerPoint/Keynote.
+- Plan slide / custom edits beyond the commands: small python-pptx snippets in the scratchpad on the closed deck, same
+  backup first (`deck.backup()`), same rule: rebuild the whole Plan text in one pass, level 0 = step 24 pt, level 1 = bullet 18 pt.
+- Unicode can be typed directly (deg, minus, sigma, arrow) - no `[char]` codes needed.
+- The full rebuild (`tools/build_deck_v0.ps1`) is Windows-only.

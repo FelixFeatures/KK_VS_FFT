@@ -59,13 +59,23 @@ VIS). Notebooks are edited here in VS Code and run on a remote max-jhub kernel (
   the 16-bit HDR switch (58252/58253) differ from those after: 58241/58242 need dark 58173, not the auto 58278.
 
 - `packages/analysis.py`: cached steps of 02_analysis (shot_image -> db/shot_frames, hann_fft2/fft_abs_mean ->
-  db/fft_abs, sideband/phase_sums -> db/phase_sums, pool_pairs) + background worker: cells `an.publish(section, ...)`
-  their settings to db/analysis/state.json; `1_KK_analysis/precompute.py` (started by the loading cell via
-  `an.ensure_worker()`, niced, own dask cluster, survives the kernel; log db/analysis/worker.log, stop
-  `an.stop_worker()`) computes notebook runs, then pool runs (logbook names the same 0 mbar run: 58404, 58414,
-  58415 for 58405), then the other regions. `.lock` files: the other side waits instead of computing twice.
+  db/fft_abs, sideband/phase_sums -> db/phase_sums, intensity_sums -> db/run_sums_ibin, pool_pairs) + the full-data
+  SLURM job (the background worker / precompute.py is gone): loading cell `an.set_chunk(CHUNK)` (500) = quick look,
+  a step over all shots uses the first CHUNK shots unless the all-shot result is cached; every cell
+  `an.publish(section, ...)` writes its code + settings to db/analysis/state.json and `an.schedule()` submits
+  `1_KK_analysis/full_job.py` (sbatch, partition upex, 1 node, 4 h, starts 60 s later; a job of older settings is
+  cancelled). The job reruns the published cells in notebook order with all shots + the pool runs (logbook names the
+  same 0 mbar run: 58404, 58414, 58415 for 58405), fills the caches, saves figures to db/plots/analysis/<session>/,
+  result db/analysis/job_done.json (`an.status()`, `an.cancel()`, log db/analysis/job-<id>.log). Rerunning the cells
+  then reads the full results; `an.pool_ready` adds the pool runs (ADD_POOL). `.lock` files: the other side waits
+  instead of computing twice.
 
 ## Working rules (user feedback)
+
+- **No physics decisions without the user**: never add or change shot cuts (saturation, skip), intensity windows,
+  normalisations, piston / phase corrections, masks or averaging on my own. Propose, explain the effect, let the user
+  decide. Default = bare data: all shots, plain mean per shot. Every treatment is a visible switch in the notebook
+  cell (default off), not hidden in a package.
 
 - Never delete, overwrite or rename the user's existing files / progress (scripts, tests, notebooks, caches, CLAUDE.md
   sections), locally or on GPFS, unless told; new check scripts get new names; continue from the user's state.
@@ -101,11 +111,14 @@ VIS). Notebooks are edited here in VS Code and run on a remote max-jhub kernel (
   analysis, no disk caches). Simulated runs 9004xx = real 584xx; N_SHOTS >= 125 (02's shot cell uses shot 124).
 - Keep in step with 02: skill `/sim-sync` (rebuild, `python tools/check_03_simulation.py` runs all cells locally,
   fix stand-ins, push), or `/loop 30m /sim-sync`. jhub MATCH check: `1_KK_analysis/tests/sim_match_check.py`.
+  Mac: run the builder / check with `.venv/bin/python` (numpy, scipy, xarray, dask, matplotlib, websockets, ...).
 
 ## Deck (plan / progress / thoughts logbook)
 
 - `Results/KKR_V0.pptx` (since 07.12.2026; older `KKR_overview*.pptx`): title + "Analysis setup" overview (plot cards
   rotation/ROI, calibration, calibrated load; pressure-logging note; pressure-series run table). Skill `/kk-deck`
   (`.claude/skills/kk-deck/SKILL.md`): edits go through the open PowerPoint with `tools/deck.ps1` (COM), minimal text.
+  Mac (PowerPoint unlicensed, view-only): `.venv/bin/python tools/deck.py` (python-pptx on the CLOSED file, backup to
+  `Results/.deck_backup/`, PNG check via Keynote), same commands.
 - Rebuild from scratch (overwrites the deck): `python tools/deck_v0_crops.py` (Plots/v0_*.png from the saved outputs
   of notebook 01) then `powershell -File tools/build_deck_v0.ps1`.

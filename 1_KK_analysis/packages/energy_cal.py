@@ -8,7 +8,8 @@ Workflow (notebook 01, section Calibration):
  0. SETUP = make_setup(angle, dark, roi, regions): total ROI of the rotated frame + regions along marana_dim_1
     (signal = through the gas, between, reference = past the gas). The angle is fixed with the calibration.
  1. run_sums(run, SETUP): ONE pass over the Marana frames of a run -> sums of the rotated ROI over the shots, row
-    resolved, per undulator step and pass (saturated shots and the first SKIP shots after a change left out).
+    resolved, per undulator step and pass (the first SKIP shots after a change left out; saturated shots are KEPT
+    and only counted).
     Cached in db/run_sums/; every choice of regions afterwards is a sum over rows (milliseconds).
  2. Undulator scans: centroid of the reference-region spectrum per (step, pass) vs the real undulator energy
     (logbook formula) -> undulator_points, preview fit fit_slope, maps step_maps.
@@ -192,11 +193,11 @@ def steps(E):
 # ============================================================================================== 1) run sums (cache)
 def _sum_block(block, labels, bg, M, offset, out_shape, thr):
     """Worker: one chunk of raw windows (train, h, w) -> {group: sum of the rotated ROI}, shots per group,
-    saturated shots per group."""
+    saturated shots per group (counted only: saturated shots are summed like all others)."""
     from scipy import ndimage                       # self-contained: workers cannot import packages/
     blk = np.asarray(block)
     sat = blk.reshape(blk.shape[0], -1).max(1) >= thr
-    use = (labels >= 0) & ~sat
+    use = labels >= 0                               # every shot after SKIP; saturated ones are NOT dropped
     sums, n, nsat = {}, {}, {}
     for g in np.unique(labels[labels >= 0]):
         nsat[int(g)] = int(((labels == g) & sat).sum())
@@ -217,7 +218,8 @@ def _sums_dir(run, setup, skip):
     import paths
     r = setup['roi']
     tag = (f'{int(run)}_d1-{r[D1].start}-{r[D1].stop}_d2-{r[D2].start}-{r[D2].stop}_a{setup["angle"]:.4f}'
-           f'_dark{setup["dark"]}_skip{skip}_sat{setup.get("sat_raw", SAT_RAW)}')
+           f'_dark{setup["dark"]}_skip{skip}_sat{setup.get("sat_raw", SAT_RAW)}_kept')   # _kept: saturated shots summed
+                                                                    # (older folders without it dropped them)
     return paths.DB / 'run_sums' / tag
 
 
@@ -226,8 +228,8 @@ _RECOMPUTED = globals().get('_RECOMPUTED', set())   # (run, cache dir) computed 
 
 def run_sums(run, setup, skip=SKIP, cache=True, recompute=False, verbose=True):
     """Sums over the shots of the rotated, dark-subtracted ROI of ``run``, row resolved, one per group =
-    (undulator step, pass) (single-energy run: one group). Saturated shots (any raw pixel of the ROI window
-    >= SAT_FRAC x sat_raw) and the first ``skip`` shots after each undulator change are left out.
+    (undulator step, pass) (single-energy run: one group). The first ``skip`` shots after each undulator change
+    are left out; saturated shots (any raw pixel of the ROI window >= SAT_FRAC x sat_raw) are summed and counted.
     One pass over the frames on the dask cluster, cached in db/run_sums/ (key: run, ROI, angle, dark, skip, sat).
     Returns Dataset: sum (group, marana_dim_1, marana_dim_2) float32 [memory-mapped]; per group E_nominal,
     E_real, pass, direction, n_shots, n_saturated, mbar.
@@ -331,7 +333,7 @@ def _compute_sums(run, setup, skip, d, verbose):
     tmp = d / f'meta.tmp{os.getpid()}.json'
     tmp.write_text(json.dumps(meta, indent=1)); os.replace(tmp, d / 'meta.json')
     if verbose:
-        print(f'run {run}: {int(n.sum())} shots summed, {int(nsat.sum())} saturated left out  '
+        print(f'run {run}: {int(n.sum())} shots summed, {int(nsat.sum())} of them saturated (kept)  '
               f'[{time.time() - t0:.0f} s] -> {d.name}', flush=True)
 
 
@@ -349,14 +351,15 @@ I_EDGES = 10.0 ** np.arange(2, 9.01, 0.25)          # per-shot reference intensi
 
 def _sum_block_ibin(block, blk_id, bg, M, offset, out_shape, thr, rrows, edges):
     """Worker: one chunk of raw windows -> {(block, intensity bin): sum of the rotated ROI}, shots per key, and per
-    shot the reference intensity (sum over the rows ``rrows`` of the rotated ROI; NaN: left out / saturated)."""
+    shot the reference intensity (sum over the rows ``rrows`` of the rotated ROI; NaN: left out by SKIP).
+    Saturated shots are summed like all others and only flagged."""
     from scipy import ndimage                       # self-contained: workers cannot import packages/
     blk = np.asarray(block)
     sat = blk.reshape(blk.shape[0], -1).max(1) >= thr
     I = np.full(len(blk), np.nan)
     sums, n = {}, {}
     out = np.empty(out_shape, 'float32')
-    for i in np.where((blk_id >= 0) & ~sat)[0]:
+    for i in np.where(blk_id >= 0)[0]:              # saturated shots are NOT dropped
         ndimage.affine_transform(blk[i].astype('float32') - bg, M, offset=offset, output_shape=out_shape, order=1,
                                  mode='constant', cval=np.nan, output=out, prefilter=False)
         f = np.nan_to_num(out)
@@ -372,7 +375,8 @@ def intensity_sums(run, setup, n_blocks=4, skip=SKIP, edges=None, recompute=Fals
     """Like run_sums for a single-energy run, but split by the per-shot intensity of the reference region (sum over
     its rows of the rotated, dark-subtracted ROI: the light that reaches the spectrometer in this window, not
     changed by the gas) in fixed log bins ``edges`` (default I_EDGES, 4 per decade), and by shot block (n_blocks
-    equal parts of the run, for error bars). Saturated shots and the first ``skip`` shots are left out.
+    equal parts of the run, for error bars). The first ``skip`` shots are left out; saturated shots are kept and
+    flagged (per shot `saturated`).
     One pass over the frames, cached in db/run_sums_ibin/ (key: run, ROI, angle, dark, reference rows, blocks).
     n_trains: only the first n_trains shots (quick look; own cache folder, suffix _n<N>).
     Returns Dataset: sum (group, marana_dim_1, marana_dim_2) float32 [memory-mapped], per group block, ibin,
@@ -487,7 +491,7 @@ def _compute_ibin(run, setup, n_blocks, skip, edges, d, verbose, n_trains=None):
     tmp.write_text(json.dumps(meta, indent=1)); os.replace(tmp, d / 'meta.json')
     if verbose:
         print(f'run {run}: {int(sum(cnt.values()))} shots in {len(keys)} (block, intensity) groups, '
-              f'{int(sat.sum())} saturated left out  [{time.time() - t0:.0f} s] -> {d.name}', flush=True)
+              f'{int(sat.sum())} of them saturated (kept)  [{time.time() - t0:.0f} s] -> {d.name}', flush=True)
 
 
 def select_sums(ds, I_range=None, blocks=None):
@@ -719,7 +723,7 @@ def plot_lines(ods, cal, lines=None, found=None, fits=None):
                           label=f'{r.line}: {r.px:.2f} +- {r.err_px:.2f} px' + ('' if r.use else ' (not used)'))
         a.set(xlim=(lo - 30, hi + 30), ylabel='OD',
               title=f'OD: {d["mbar"] or float("nan"):.0f} mbar, 0 mbar run {d["ref0"]}, {d["n_saturated"]} saturated '
-                    f'shots left out' + (' (scan, all steps)' if d['is_scan'] else ''))
+                    f'shots (kept)' + (' (scan, all steps)' if d['is_scan'] else ''))
         a.legend(fontsize=8)
         for a in row:
             a.set_xlabel(f'{D2} (px)')
