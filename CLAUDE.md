@@ -85,6 +85,35 @@ VIS). Notebooks are edited here in VS Code and run on a remote max-jhub kernel (
   VIS_WIDTH = 0.06 (02 cell q_fft_overview). Code: `packages/visibility.py` (visibility_sums, cached db/visibility_p/);
   02 cells q_fft_mean, q_fft_overview, q_visibility (after fft2use) and q_kk_pressure (after kk_od); slides 13-17.
 
+## State / handoff (11.12.2026, continue here)
+
+- **Hypothesis accepted (user, 10.12.):** the extra light in 'between' at the 1s3p line is coherent light radiated by
+  the target gas, phase-locked to the FEL field (not stray light / reflection): coherent fringe visibility rises
+  0.045 (0 mbar) -> 0.065 (2) -> 0.08 (11) -> 0.085-0.09 (26-416 mbar), slide 17.
+- **Fourier filter survey (tests/fourier_filter_survey.py, 10.12.):** filters symmetric around the sideband (any f1
+  width, all t or t0 +- 60/150/300 fs) give a FLAT phase gas - 0 mbar (+-0.1-0.2 rad), no dispersive dipole phase,
+  while the fringe amplitude clearly shows the line. One-sided filters (t > t0 / t < t0) give a +-KK-like dispersive
+  shape, most likely imposed by the half-plane cut (analytic signal) - NOT yet shown. Proposed checks (not run):
+  amplitude-only fake gas frame through H/I; known phase into the 0 mbar frame (sensitivity, sign; or notebook 03);
+  |C_gas/C_vac| vs sqrt(I_gas/I_vac).
+- **FFT orders (tests/fourier_orders_*.py, 11.12.):** +1 at (f1 0.18, t0 -37 fs), +2 at (0.36, ~-64 fs) with +2/+1 =
+  0.41 at all pressures (fringe shape, no extra gas info), +-3 aliased near |f1| 0.45; unexplained spot (0.38, +110 fs)
+  also at 0 mbar. With gas the sideband (and DC) stretch along t (the line): above noise to ~ +-200 fs around t0; the
+  +1 peak is 2-3 bins in f1 and does not widen with gas.
+- **Open decision - band-pass window (plot_queue #5/#6, NOT in the notebook, NOT yet run on jhub):** proposed
+  FY_BAND (0.14, 0.22), SB_FILTER_T (-287, 213) fs, SB_FILTER_TAPER 'tukey0.2' (flat t0 +- 200 fs, f1 0.148-0.212;
+  taper added to packages/analysis.py). Narrow t cuts (+-60 fs) remove the line; never cut at t0 (one-sided).
+  Local preview: tests/fourier_filter_preview.py. User has to OK the window.
+- **Next (user's plan, step by step, user checks each):** 1 filter selection figures from the notebook (fft2use +
+  sb_fit via tests/queue_cell_check.py, CELLS=c01,c98e5cde,2464ab70,fft2fn,fft2show QUEUE=05_fft2use_filter.py,
+  06_sb_fit_filter.py) -> 2 fpa_bp: inverse FFT, spatial + delay ramp removed (one run also with ramps kept) ->
+  3 fpa_dphi: gas - 0 mbar maps and curves -> 4 compare with KK. New filter = new phase_sums cache (nothing overwritten).
+- Before running on jhub: push packages/analysis.py, tests/queue_cell_check.py, plot_queue/05_*, 06_* (they are only
+  in git; the server was down on 11.12.). Local scripts need `vsbridge.py pull db/fourier_survey/mean_frames_between.npz`.
+- Still open from earlier: notebook 01 cell "pressure per shot" + 02 loading option (pressure binning); remind the
+  user to read the pressure sorting in 01. Offers not answered: V vs k up to all shots, fringe phase arg(sum c+1) vs
+  pressure, 1s2p series repeat.
+
 ## Working rules (user feedback)
 
 - **No physics decisions without the user**: never add or change shot cuts (saturation, skip), intensity windows,
