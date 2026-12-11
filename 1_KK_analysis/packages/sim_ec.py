@@ -28,6 +28,11 @@ def _sim_setup(setup, cal):
     return dict(setup), cal
 
 
+def available():
+    """The simulation has one 'calibration': the simulated one."""
+    return ['simulation']
+
+
 def load_setup(name=None):
     """(setup, calibration) of the simulation (any name)."""
     return sim.setup_cal()

@@ -100,7 +100,8 @@ def sideband(run, da, setup, band, uniform_e=False, recompute=False, who='notebo
     return peak_in_band(Pw, np.fft.fftshift(np.fft.fftfreq(n1, dx1)), np.fft.fftshift(np.fft.fftfreq(n2, dx2)), band)
 
 
-def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=False, who='notebook'):
+def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=False, who='notebook', f2_range=None,
+               taper='hann'):
     """analysis.phase_sums without the cache: dict A, C, Cp, ns, sideband, dx."""
     import dask
     d1, d2 = da.dims[-2:]
@@ -110,10 +111,20 @@ def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=Fal
     _an._pickle_by_value()
     sub = _select(da, frames)
     win = np.outer(np.hanning(n1), np.hanning(n2)).astype('float32')
-    H = band_filter(n1, n2, dx1, band)
+    H = band_filter(n1, n2, dx1, band, f2_range, dx2, taper)
     demod = np.exp(-2j * np.pi * f1 * np.arange(n1)[:, None] * dx1) * np.ones((1, n2))
     x = sub.astype('float32').data.rechunk({1: -1, 2: -1})
     parts = dask.compute(*[dask.delayed(_an._bp_block)(b, win, H, demod) for b in x.to_delayed().ravel()])
     ns = sum(p[3] for p in parts)
     return dict(A=sum(p[0] for p in parts) / ns, C=sum(p[1] for p in parts) / ns, Cp=sum(p[2] for p in parts) / ns,
                 ns=ns, sideband=(f1, f2), dx=(dx1, dx2))
+
+
+def submit_series(name, runs, dark=None, setup=None, delay=0, time_limit=None):
+    """No jobs in the simulation."""
+    print('simulation: no series job')
+    return None
+
+
+def series_status(name):
+    return {}

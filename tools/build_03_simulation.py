@@ -162,6 +162,7 @@ def main():
             body = re.sub(r'^import energy_cal as ec\n', '', body, flags=re.M)
             body = re.sub(r'^importlib\.reload\(marana\);.*\n', '', body, flags=re.M)
             body = re.sub(r"^SETTINGS = '[^']*'", "SETTINGS = 'simulation'", body, flags=re.M)
+            body = re.sub(r"^SERIES = '[^']*'", "SERIES = 'sunday'", body, flags=re.M)   # simulated runs = 1s3p series
             body = re.sub(r'\b584(\d\d)\b', r'9004\1', body)               # real run numbers -> simulated
             body = re.sub(r"^POOL = '[^']*'", 'POOL = []      ', body, flags=re.M)
             body = re.sub(r'^BACKGROUND = True', 'BACKGROUND = False', body, flags=re.M)

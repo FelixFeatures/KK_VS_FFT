@@ -37,7 +37,7 @@ JOB = ADIR / 'job.json'                     # the submitted full-data job: id, s
 DONE = ADIR / 'job_done.json'               # the last finished job: signature, ok, runs, plots folder
 JOB_PARTITION, JOB_TIME, JOB_DELAY = 'upex', '04:00:00', 60
 LOCK_MAX_AGE = 3 * 3600                     # s: an older .lock is stale (crashed process)
-SECTIONS = ('load', 'axes', 'shots', 'fft_fn', 'fft_show', 'fft', 'phase', 'kk', 'kk_od')   # notebook order
+SECTIONS = ('load', 'axes', 'shots', 'fft_fn', 'fft_show', 'fft', 'sb_fit', 'phase', 'phase_diff', 'kk', 'kk_od')   # notebook order
 FULL = os.environ.get('AN_FULL') == '1'     # inside the job: always all shots, nothing published / submitted
 CHUNK = globals().get('CHUNK')               # quick-look shots per run (set_chunk); None: all; kept on reload
 
@@ -132,10 +132,12 @@ def spec(f):
     return f's{f.start}-{f.stop}-{f.step}'
 
 
-def base_key(run, setup, region, uniform_e=False):
-    """run, rows of the region, ROI columns, angle, dark (+ _uniE: uniform energy grid)."""
-    rows, cols = setup['regions'][region], setup['roi'][D2]
-    return (f'{int(run)}_d1-{rows.start}-{rows.stop - 1}_d2-{cols.start}-{cols.stop - 1}'
+def base_key(run, setup, region, uniform_e=False, cols=None):
+    """run, rows of the region, ROI columns, angle, dark (+ _uniE: uniform energy grid). cols: the columns of a cut
+    along marana_dim_2 / photon_energy (da.attrs['cols'], set by the notebook's fft_crop), else the ROI columns."""
+    rows, c = setup['regions'][region], setup['roi'][D2]
+    c2 = cols if cols else f'{c.start}-{c.stop - 1}'
+    return (f'{int(run)}_d1-{rows.start}-{rows.stop - 1}_d2-{c2}'
             f'_a{setup["angle"]:.4f}_dark{setup["dark"]}{"_uniE" if uniform_e else ""}')
 
 
@@ -204,15 +206,16 @@ def _select(da, f):
 SHOT_DIR = paths.DB / 'shot_frames'
 
 
-def shot_file(run, setup, region, f, uniform_e=False):
-    return SHOT_DIR / f'{base_key(run, setup, region, uniform_e)}_{spec(f)}.npz'
+def shot_file(run, setup, region, f, uniform_e=False, cols=None):
+    return SHOT_DIR / f'{base_key(run, setup, region, uniform_e, cols)}_{spec(f)}.npz'
 
 
 def shot_image(run, da, f, setup, uniform_e=False, recompute=False, who='notebook'):
     """2D image (numpy) of ``da`` (one region of ``run``) for a selection f (None: mean over all shots, slice: mean
     over these, int: that shot) and its title; cached in db/shot_frames/."""
     region = da.attrs.get('region')
-    f = _chunk(f, shot_file(run, setup, region, None, uniform_e))
+    cols = da.attrs.get('cols')                                       # a cut along energy: its own cache entry
+    f = _chunk(f, shot_file(run, setup, region, None, uniform_e, cols))
     chunk = f is not None and CHUNK and isinstance(f, slice) and f == slice(0, CHUNK)
 
     def compute():
@@ -223,7 +226,7 @@ def shot_image(run, da, f, setup, uniform_e=False, recompute=False, who='noteboo
         one = da.isel(train_id=int(f))
         return dict(img=one.astype('float32').compute().values, title=f'shot {int(f)} (train_id {int(one.train_id)})')
 
-    z = _cached(shot_file(run, setup, region, f, uniform_e), compute, recompute, who)
+    z = _cached(shot_file(run, setup, region, f, uniform_e, cols), compute, recompute, who)
     return z['img'], str(z['title'])
 
 
@@ -244,8 +247,8 @@ def _pad(n1, n2, pad_pow2):
     return tuple(int(2 ** np.ceil(np.log2(n))) for n in (n1, n2)) if pad_pow2 else (n1, n2)
 
 
-def fft_file(run, setup, region, f, shape, sub_mean, uniform_e=False):
-    return FFT_DIR / (f'{base_key(run, setup, region, uniform_e)}_{spec(f)}_m{shape[0]}x{shape[1]}'
+def fft_file(run, setup, region, f, shape, sub_mean, uniform_e=False, cols=None):
+    return FFT_DIR / (f'{base_key(run, setup, region, uniform_e, cols)}_{spec(f)}_m{shape[0]}x{shape[1]}'
                       f'{"_submean" if sub_mean else ""}.npz')
 
 
@@ -256,7 +259,7 @@ def fft_abs_mean(run, da, f, setup, pad_pow2=False, sub_mean=False, uniform_e=Fa
     n1, n2 = da.sizes[d1], da.sizes[d2]
     m = _pad(n1, n2, pad_pow2)
     win = np.outer(np.hanning(n1), np.hanning(n2)).astype('float32')
-    f = _chunk(f, fft_file(run, setup, da.attrs.get('region'), None, m, sub_mean, uniform_e))
+    f = _chunk(f, fft_file(run, setup, da.attrs.get('region'), None, m, sub_mean, uniform_e, da.attrs.get('cols')))
 
     def compute():
         _pickle_by_value()
@@ -266,7 +269,8 @@ def fft_abs_mean(run, da, f, setup, pad_pow2=False, sub_mean=False, uniform_e=Fa
                             chunks=((1,) * x.numblocks[0], (m[0],), (m[1],))).sum(0)
         return dict(A=asum.compute() / sub.sizes['train_id'], n=sub.sizes['train_id'])
 
-    z = _cached(fft_file(run, setup, da.attrs.get('region'), f, m, sub_mean, uniform_e), compute, recompute, who)
+    z = _cached(fft_file(run, setup, da.attrs.get('region'), f, m, sub_mean, uniform_e, da.attrs.get('cols')), compute,
+                recompute, who)
     return z['A'], int(z['n'])
 
 
@@ -365,13 +369,43 @@ def hann_fft2(da, FRAMES=None, SUBTRACT_MEAN=False, PAD_POW2=True, AVERAGE='inco
 PHASE_DIR = paths.DB / 'phase_sums'
 
 
-def band_filter(n1, n2, dx1, band):
-    """Hann window across `band` (lo, hi) of the positive frequencies along dim_1 (cycles/unit), all
-    frequencies along dim_2 kept; unshifted FFT order, shape (n1, n2)."""
-    f1 = np.fft.fftfreq(n1, d=dx1)
-    lo, hi = band
-    w = np.where((f1 >= lo) & (f1 <= hi), 0.5 * (1 - np.cos(2 * np.pi * (f1 - lo) / (hi - lo))), 0.0)
-    return np.repeat(w[:, None], n2, axis=1)
+def _taper(f, lo, hi, taper):
+    """Window over [lo, hi], 0 outside. 'hann': Hann across the whole range; 'hard': 1 inside;
+    'tukey<a>' (e.g. 'tukey0.2'): flat top, cosine edges over the fraction a of the range (a/2 on each side)."""
+    inside = (f >= lo) & (f <= hi)
+    if taper == 'hard':
+        return inside.astype(float)
+    if isinstance(taper, str) and taper.startswith('tukey'):
+        e = 0.5 * float(taper[5:]) * (hi - lo)                       # edge width on each side
+        if e <= 0:
+            return inside.astype(float)
+        w = np.ones_like(np.asarray(f, float))
+        a, b = f < lo + e, f > hi - e
+        w = np.where(a, 0.5 * (1 - np.cos(np.pi * (f - lo) / e)), w)
+        w = np.where(b, 0.5 * (1 - np.cos(np.pi * (hi - f) / e)), w)
+        return np.where(inside, w, 0.0)
+    return np.where(inside, 0.5 * (1 - np.cos(2 * np.pi * (f - lo) / (hi - lo))), 0.0)
+
+
+def band_filter(n1, n2, dx1, band, f2_range=None, dx2=1.0, taper='hann'):
+    """Fourier filter of the sideband, unshifted FFT order, shape (n1, n2).
+    band (lo, hi): positive frequencies along dim_1 (cycles/unit). f2_range None: ALL frequencies along dim_2 kept
+    (the whole delay row); (lo, hi): only those along dim_2 (a box around the sideband). taper 'hann': Hann window
+    across each kept range (soft edges, as before), 'hard': 1 inside, 0 outside, 'tukey<a>': flat top with cosine
+    edges over the fraction a of each range."""
+    w1 = _taper(np.fft.fftfreq(n1, d=dx1), band[0], band[1], taper)
+    if f2_range is None:
+        w2 = np.ones(n2)
+    else:
+        a, b = sorted(f2_range)
+        w2 = _taper(np.fft.fftfreq(n2, d=dx2), a, b, taper)
+    return np.outer(w1, w2)
+
+
+def filter_tag(f2_range=None, taper='hann'):
+    """File-name tag of a filter other than the default (whole row, Hann)."""
+    t = '' if f2_range is None else f'_f2-{min(f2_range):.5f}-{max(f2_range):.5f}'
+    return t + ('' if taper == 'hann' else f'_{taper}')
 
 
 def _bp_block(block, win, H, demod):
@@ -411,12 +445,13 @@ def sideband(run, da, setup, band, uniform_e=False, recompute=False, who='notebo
     return peak_in_band(P, np.fft.fftshift(np.fft.fftfreq(n1, dx1)), np.fft.fftshift(np.fft.fftfreq(n2, dx2)), band)
 
 
-def phase_file(run, setup, region, band, frames, f1, uniform_e=False):
-    return PHASE_DIR / (f'{base_key(run, setup, region, uniform_e)}_band{band[0]:g}-{band[1]:g}_{spec(frames)}'
-                        f'_sb{f1:.5f}.npz')
+def phase_file(run, setup, region, band, frames, f1, uniform_e=False, cols=None, ftag=''):
+    return PHASE_DIR / (f'{base_key(run, setup, region, uniform_e, cols)}_band{band[0]:g}-{band[1]:g}_{spec(frames)}'
+                        f'_sb{f1:.5f}{ftag}.npz')
 
 
-def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=False, who='notebook'):
+def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=False, who='notebook', f2_range=None,
+               taper='hann'):
     """One pass over the shots `frames` of da: per shot FFT(shot x Hann) x band filter -> inverse FFT -> carrier
     along dim_1 removed (sideband f1) -> c(y, E). Returns dict A (mean |FFT x H|, unshifted), C (coherent mean of c),
     Cp (mean of c with each shot's common phase removed), ns, sideband (f1, f2), dx (dx1, dx2). The delay ramp
@@ -426,14 +461,16 @@ def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=Fal
     n1, n2 = da.sizes[d1], da.sizes[d2]
     dx1 = float(np.median(np.diff(da[d1].values))); dx2 = float(np.median(np.diff(da[d2].values)))
     f1, f2 = sideband(run, da, setup, band, uniform_e, recompute=False, who=who)
-    frames = _chunk(frames, phase_file(run, setup, da.attrs.get('region'), band, None, f1, uniform_e))
+    cols = da.attrs.get('cols')
+    ftag = filter_tag(f2_range, taper)                                # filter other than whole row + Hann
+    frames = _chunk(frames, phase_file(run, setup, da.attrs.get('region'), band, None, f1, uniform_e, cols, ftag))
 
     def compute():
         _pickle_by_value()
         import dask
         sub = _select(da, frames)
         win = np.outer(np.hanning(n1), np.hanning(n2)).astype('float32')
-        H = band_filter(n1, n2, dx1, band)
+        H = band_filter(n1, n2, dx1, band, f2_range, dx2, taper)
         demod = np.exp(-2j * np.pi * f1 * np.arange(n1)[:, None] * dx1) * np.ones((1, n2))   # carrier only
         x = sub.astype('float32').data.rechunk({1: -1, 2: -1})
         parts = dask.compute(*[dask.delayed(_bp_block)(b, win, H, demod) for b in x.to_delayed().ravel()])
@@ -441,7 +478,8 @@ def phase_sums(run, da, setup, band, frames=None, uniform_e=False, recompute=Fal
         return dict(A=sum(p[0] for p in parts) / ns, C=sum(p[1] for p in parts) / ns,
                     Cp=sum(p[2] for p in parts) / ns, ns=ns)
 
-    z = _cached(phase_file(run, setup, da.attrs.get('region'), band, frames, f1, uniform_e), compute, recompute, who)
+    z = _cached(phase_file(run, setup, da.attrs.get('region'), band, frames, f1, uniform_e, cols, ftag), compute, recompute,
+                who)
     return dict(A=z['A'], C=z['C'], Cp=z['Cp'], ns=int(z['ns']), sideband=(f1, f2), dx=(dx1, dx2))
 
 
@@ -581,3 +619,45 @@ def status():
         print(f'{mode}; the full-data job {done.get("id")} FAILED in {done.get("section")}: see its log')
     else:
         print(f'{mode}; the full-data job is submitted when the next cell runs')
+
+
+# --- precompute job for a run series (notebooks 01 / 02: "load all" -> "submit") ---------------------------------------
+
+def series_file(name):
+    return ADIR / f'series_{name}.json'
+
+
+def submit_series(name, runs, dark=None, setup=None, delay=0, time_limit='04:00:00'):
+    """Submit (sbatch, partition upex, one node) series_job.py for ``runs``: per run the Marana mean frame over all
+    shots (marana.mean_frame, db/marana_mean/); with ``setup`` (ec.make_setup dict, its dark used) also
+    ec.intensity_sums (KK) and pressure.pressure_sums; one PNG per run (mean - dark) in db/plots/series/<name>/.
+    ``dark``: mean frame of this dark run too (if no setup). Result: db/analysis/series_<name>_done.json.
+    Returns the job id (None if not submitted)."""
+    import subprocess
+    spec = dict(name=name, runs=[int(r) for r in runs], dark=None if dark is None else int(dark),
+                setup=None if setup is None else _enc(setup), submitted=time.time())
+    _write_json(series_file(name), spec)
+    script = paths.PROJECT / '1_KK_analysis' / 'series_job.py'
+    r = subprocess.run(['sbatch', '--parsable', f'--partition={JOB_PARTITION}', '--nodes=1', '--exclusive',
+                        f'--time={time_limit}', f'--job-name=kk_series_{name}', f'--begin=now+{int(delay)}',
+                        f'--output={ADIR}/series_{name}-%j.log', f'--chdir={script.parent}',
+                        '--wrap', f'{sys.executable} {script} {series_file(name)}'], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f'series job NOT submitted: {r.stderr.strip()[:300]}')
+        return None
+    jid = r.stdout.strip().split(';')[0]
+    spec['id'] = jid
+    _write_json(series_file(name), spec)
+    print(f'series {name}: job {jid} submitted for {len(spec["runs"])} runs (log db/analysis/series_{name}-{jid}.log)')
+    return jid
+
+
+def series_status(name):
+    """One line per run: done / failed / pending, from db/analysis/series_<name>_done.json, and the job state."""
+    spec, done = _read_json(series_file(name)), _read_json(ADIR / f'series_{name}_done.json')
+    q = _squeue(spec.get('id'))
+    print(f'series {name}: job {spec.get("id")} {q.lower() or "not in the queue"}; '
+          f'{len(done.get("ok", []))} / {len(spec.get("runs", []))} runs done'
+          + (f', failed: {done["failed"]}' if done.get('failed') else '')
+          + (f'; plots {done["plots"]}' if done.get('plots') else ''))
+    return done

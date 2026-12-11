@@ -22,6 +22,17 @@ def _cache_file(run, n_trains):
     return CACHE / f'marana_mean_run{run}{"" if n_trains is None else f"_n{int(n_trains)}"}.npz'
 
 
+def get_client():
+    """The dask client FAB started (setup cell); if there is none (kernel restarted without the setup cell, cluster
+    crashed), a new local one: 5 workers x 7 threads, as FAB on jhub."""
+    from dask.distributed import default_client, Client
+    try:
+        return default_client()
+    except ValueError:
+        print('no dask client found (FAB): starting a local one, 5 workers x 7 threads')
+        return Client(n_workers=5, threads_per_worker=7)
+
+
 def mean_frame(run, n_trains=None, cache=True, recompute=False):
     """Mean Marana frame (float32) of ``run`` over all shots (or the first ``n_trains``).
 

@@ -70,6 +70,21 @@ VIS). Notebooks are edited here in VS Code and run on a remote max-jhub kernel (
   then reads the full results; `an.pool_ready` adds the pool runs (ADD_POOL). `.lock` files: the other side waits
   instead of computing twice.
 
+## Decisions (user)
+
+- **08.12.2026, KK / OD of the Sunday 24.4 eV series:** OD = -ln[(S_gas/N_gas)/(S_0mbar/N_0mbar)], mean per shot only,
+  0 mbar reference 58405, all shots (SKIP 5, saturated KEPT), no intensity window / masks / baseline, `NORM_REF = False`.
+  Decided AGAINST: NORM_REF (adds bands in 'between'), matching shots by spectral centroid, other 0 mbar runs (none with
+  the same settings; 58405 = 3 raw files, 631 shots, centroid ~25 meV below the gas runs -> drift bands +-0.3 in OD).
+  Do not reintroduce these without the user. Deck slide 4 of Results/KKR_V0.pptx.
+
+- **10.12.2026, fringe visibility (deck slide 13):** per energy column, FFT along the rows of the region (x Hann along y);
+  c_0 = iFFT[F W0], c_+1 = iFFT[F W+1] e^{-2 pi i f1 y}; W0 / W+1 same-width Hann windows around 0 / the side peak,
+  nothing cut along t. Measured value = coherent V = 2 |sum c_+1| / sum c_0 (sum over rows and shots of a pressure bin);
+  2 sum|c_+1| / sum c_0 after averaging k shots only as a check (noise bias). Side peak VIS_F1 = 0.18 cycles/px,
+  VIS_WIDTH = 0.06 (02 cell q_fft_overview). Code: `packages/visibility.py` (visibility_sums, cached db/visibility_p/);
+  02 cells q_fft_mean, q_fft_overview, q_visibility (after fft2use) and q_kk_pressure (after kk_od); slides 13-17.
+
 ## Working rules (user feedback)
 
 - **No physics decisions without the user**: never add or change shot cuts (saturation, skip), intensity windows,
@@ -88,7 +103,13 @@ VIS). Notebooks are edited here in VS Code and run on a remote max-jhub kernel (
   `kk-deck` (tools/deck.ps1, COM on the open PowerPoint): keywords only, add only when asked, never write the .pptx
   on disk while it is open.
 - Pressure (FAB `mbar_target`) is ~1 Hz, not per train: readout noise ~0.3 mbar, resolution 0.076 mbar, real slow
-  drifts within runs, no-gas runs read -0.75..-0.9 mbar (zero offset). Use a smoothed p(t), not pressure bins.
+  drifts within runs, no-gas runs read -0.75..-0.9 mbar (zero offset). Earlier note: "use a smoothed p(t), not
+  pressure bins"; since 08.12. the user wants binning by the measured pressure per shot over all runs (finest
+  measurement = the readings, every ~11 trains; smoothing only as a switch): `packages/pressure.py`
+  (`shot_pressure(run, mode='ffill'|'interp', smooth=None)`, `pressure_sums(run, setup)` one pass per run -> sums per
+  0.1 mbar bin, cached db/run_sums_p/; `bin_runs(runs, setup, edges)` any grid over any runs; `mean_frames`,
+  `region_spectra`). Same rules as KK: all shots after SKIP, saturated kept, no normalisation. Test:
+  tests/pressure_check.py. Notebook cells (01 "pressure per shot", 02 loading option) and the plot: still to do.
 
 ## New device
 
